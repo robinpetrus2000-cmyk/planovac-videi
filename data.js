@@ -72,7 +72,8 @@ function cloud() {
     pripraveno: async () => (await funkce({ akce: 'stav' })).pripraveno,
     pripojit: async sit => (await funkce({ akce: 'pripojit', sit })).url,
     dokoncit: (stav, code) => funkce({ akce: 'dokoncit', stav, code }),
-    odpojit: sit => funkce({ akce: 'odpojit', sit })
+    odpojit: sit => funkce({ akce: 'odpojit', sit }),
+    statistiky: () => funkce({ akce: 'statistiky' })
   };
 }
 const this_uid = async sb => (await sb.auth.getSession()).data.session.user.id;
@@ -96,9 +97,9 @@ function ukazka() {
   const post = (v, kdy, popisek, site, stav = 'naplanovano') => {
     const pid = id(), minuly = kdy && kdy < new Date();
     return { id: pid, video_id: videa[v].id, popisek, titulek: popisek.split('.')[0].slice(0, 100), kdy: kdy?.toISOString() || null, stav,
-      cile: site.map(sit => ({ id: id(), post_id: pid, sit, stav: stav === 'koncept' || !minuly ? 'ceka' : sit === 'instagram' ? 'hotovo' : sit === 'tiktok' ? 'dokonci' : 'ceka' })) };
+      cile: site.map(sit => ({ id: id(), post_id: pid, sit, stav: stav === 'koncept' || !minuly ? 'ceka' : sit === 'instagram' || sit === 'ig_story' ? 'hotovo' : sit === 'tiktok' ? 'dokonci' : 'ceka' })) };
   };
-  const vse = ['instagram', 'tiktok', 'youtube'];
+  const vse = ['instagram', 'ig_story', 'tiktok', 'youtube'];
   const posty = [
     post(0, den(0, 8), 'Stálo to za to vstávat. Východ slunce nad městem.', vse), post(1, den(1, 18), 'Nejdřív káva, pak všechno ostatní.', ['instagram', 'tiktok']),
     post(2, den(3, 18), 'Nahoru jsme šli tři hodiny. Dolů se nám nechtělo.', vse), post(3, den(4, 20, 30), 'Bez cíle, s dobrou hudbou.', ['instagram', 'youtube']),
@@ -121,6 +122,13 @@ function ukazka() {
     async rezim(sit, rezim) { kanaly.find(k => k.sit === sit).rezim = rezim; },
     pripraveno: async () => ({ instagram: true, tiktok: true, youtube: false }),
     async pripojit() { throw new Error('V ukázce se účty nepřipojují.'); }, dokoncit: async () => {},
+    async statistiky() {
+      const cisla = (i, z, l, k, s, sek, pres) => ({ id: id(), druh: 'Video', nazev: posty[i].popisek, kdy: den(-1 - i, 18).toISOString(), url: null, nahled: videa[posty[i].video_id === videa[0].id ? 0 : i].nahled, zhlednuti: z, dosah: null, lajky: l, komentare: k, sdileni: s, ulozeni: null, sekundy: sek, dokoukano: null, preskoceno: pres });
+      return { nacteno: new Date().toISOString(), site: [
+        { sit: 'instagram', sledujici: 214, chybi: null, videa: [cisla(0, 1840, 96, 7, 31, 6.2, 38), cisla(1, 412, 18, 1, 2, 3.1, 61)] },
+        { sit: 'tiktok', sledujici: null, chybi: null, videa: [cisla(0, 2310, 120, 9, 14, null, null), cisla(1, 98, 2, 0, 0, null, null)] },
+        { sit: 'youtube', sledujici: 57, chybi: 'Dobu sledování YouTube nepustil. Zapni v Google Cloudu YouTube Analytics API a připoj účet znovu.', videa: [cisla(0, 3120, 41, 3, null, null, null), cisla(3, 1105, 12, 0, null, null, null)] }] };
+    },
     async odpojit(sit) { kanaly = kanaly.filter(k => k.sit !== sit); }
   };
 }

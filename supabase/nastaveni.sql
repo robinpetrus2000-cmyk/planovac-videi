@@ -40,7 +40,7 @@ create table if not exists public.pl_cile (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   post_id uuid not null,
-  sit text not null check (sit in ('instagram','tiktok','youtube')),
+  sit text not null check (sit in ('instagram','tiktok','youtube','ig_story')),
   -- ceka → bezi/zpracovava → hotovo | dokonci (dodělat v aplikaci sítě) | chyba
   stav text not null default 'ceka' check (stav in ('ceka','bezi','zpracovava','dokonci','hotovo','chyba')),
   externi text,
@@ -52,6 +52,9 @@ create table if not exists public.pl_cile (
   unique (post_id, sit),
   foreign key (post_id, user_id) references public.pl_posty(id, user_id) on delete cascade
 );
+-- Starší databáze: povolit i Instagram Stories.
+alter table public.pl_cile drop constraint if exists pl_cile_sit_check;
+alter table public.pl_cile add constraint pl_cile_sit_check check (sit in ('instagram','tiktok','youtube','ig_story'));
 create index if not exists pl_cile_stav on public.pl_cile (stav);
 create index if not exists pl_posty_kdy on public.pl_posty (kdy) where stav = 'naplanovano';
 
@@ -131,6 +134,9 @@ begin
   if p_stav = 'naplanovano' and coalesce(array_length(p_site, 1), 0) = 0 then
     raise exception 'Vyber aspoň jednu síť.';
   end if;
+  if 'ig_story' = any(p_site) and not ('instagram' = any(p_site)) then
+    raise exception 'Do Stories jde poslat jen video, které vychází i jako Reel.';
+  end if;
   if v_id is null then
     insert into public.pl_posty (video_id, popisek, titulek, kdy, stav)
     values (p_video, p_popisek, p_titulek, p_kdy, p_stav) returning id into v_id;
@@ -150,6 +156,18 @@ end $$;
 revoke all on function public.pl_uloz_post(uuid, uuid, text, text, timestamptz, text, text[]) from public, anon;
 grant execute on function public.pl_uloz_post(uuid, uuid, text, text, timestamptz, text, text[]) to authenticated;
 
+-- ---------- kdy má cíl jít ven ----------
+-- Stories čekají na Reel: jdou ven hodinu po tom, co je opravdu zveřejněný. Dokud venku není, termín nemají.
+create or replace function public.pl_termin(p_post uuid, p_sit text, p_kdy timestamptz)
+returns timestamptz language sql stable set search_path = '' as $$
+  select case when p_sit <> 'ig_story' then p_kdy
+    else (select r.upraveno + interval '1 hour' from public.pl_cile r where r.post_id = p_post and r.sit = 'instagram' and r.stav = 'hotovo') end
+$$;
+create or replace function public.pl_ucet(p_sit text) returns text language sql immutable set search_path = '' as $$
+  select case when p_sit = 'ig_story' then 'instagram' else p_sit end
+$$;
+revoke all on function public.pl_termin(uuid, text, timestamptz), public.pl_ucet(text) from public, anon, authenticated;
+
 -- ---------- převzetí práce plánovačem (každý cíl dostane právě jeden běh) ----------
 create or replace function public.pl_prevezmi(p_limit int default 3)
 returns setof public.pl_cile language plpgsql security definer set search_path = '' as $$
@@ -157,14 +175,15 @@ begin
   -- Běh spadl uprostřed. U Instagramu ještě nic venku není, zkusí se znovu.
   -- U TikToku a YouTube už video mohlo odejít, proto rozhodne člověk.
   update public.pl_cile set stav = 'ceka', zamek = null, upraveno = now()
-   where stav = 'bezi' and sit = 'instagram' and externi is null and zamek < now() - interval '6 minutes';
+   where stav = 'bezi' and sit in ('instagram','ig_story') and externi is null and zamek < now() - interval '6 minutes';
   update public.pl_cile set stav = 'chyba', zamek = null, upraveno = now(),
          chyba = 'Nahrávání se přerušilo. Než dáš zkusit znovu, podívej se na síť, jestli tam video už není.'
    where stav = 'bezi' and zamek < now() - interval '6 minutes';
   update public.pl_cile c set stav = 'chyba', upraveno = now(), chyba = 'Termín propadl o víc než 6 hodin, video jsem radši neposlal. Naplánuj ho znovu.'
     from public.pl_posty p, public.pl_kanaly k
-   where p.id = c.post_id and k.user_id = c.user_id and k.sit = c.sit and k.rezim = 'auto'
-     and c.stav = 'ceka' and p.stav = 'naplanovano' and greatest(p.kdy, c.upraveno) < now() - interval '6 hours';
+   where p.id = c.post_id and k.user_id = c.user_id and k.sit = public.pl_ucet(c.sit) and k.rezim = 'auto'
+     and c.stav = 'ceka' and p.stav = 'naplanovano' and public.pl_termin(p.id, c.sit, p.kdy) <= now()
+     and greatest(public.pl_termin(p.id, c.sit, p.kdy), c.upraveno) < now() - interval '6 hours';
 
   return query
   update public.pl_cile c
@@ -173,8 +192,8 @@ begin
    where c.id in (
      select x.id from public.pl_cile x
        join public.pl_posty p on p.id = x.post_id
-       join public.pl_kanaly k on k.user_id = x.user_id and k.sit = x.sit
-      where p.stav = 'naplanovano' and p.kdy <= now()
+       join public.pl_kanaly k on k.user_id = x.user_id and k.sit = public.pl_ucet(x.sit)
+      where p.stav = 'naplanovano' and public.pl_termin(p.id, x.sit, p.kdy) <= now()
         and ((x.stav = 'ceka' and k.rezim = 'auto')
           or (x.stav = 'zpracovava' and (x.zamek is null or x.zamek < now() - interval '40 seconds')))
       order by p.kdy limit p_limit
@@ -189,8 +208,8 @@ create or replace function public.pl_budik() returns void language plpgsql secur
 begin
   if exists (
        select 1 from public.pl_cile c join public.pl_posty p on p.id = c.post_id
-         join public.pl_kanaly k on k.user_id = c.user_id and k.sit = c.sit
-        where p.stav = 'naplanovano' and p.kdy <= now()
+         join public.pl_kanaly k on k.user_id = c.user_id and k.sit = public.pl_ucet(c.sit)
+        where p.stav = 'naplanovano' and public.pl_termin(p.id, c.sit, p.kdy) <= now()
           and ((c.stav = 'ceka' and k.rezim = 'auto') or c.stav in ('bezi','zpracovava')))
      or (extract(minute from now()) = 7 and exists (
        select 1 from public.pl_tokeny where sit = 'instagram' and plati_do < now() + interval '20 days'))

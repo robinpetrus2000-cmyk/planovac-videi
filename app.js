@@ -3,10 +3,13 @@ import { data, UKAZKA, MAX } from './data.js';
 const SITE = {
   instagram: { jmeno: 'Instagram', zkr: 'IG', popisek: 2200, web: 'https://www.instagram.com/' },
   tiktok: { jmeno: 'TikTok', zkr: 'TikTok', popisek: 2200, web: 'https://www.tiktok.com/tiktokstudio/upload' },
-  youtube: { jmeno: 'YouTube Shorts', zkr: 'Shorts', popisek: 5000, web: 'https://www.youtube.com/upload' }
+  youtube: { jmeno: 'YouTube Shorts', zkr: 'Shorts', popisek: 5000, web: 'https://www.youtube.com/upload' },
+  ig_story: { jmeno: 'Instagram Stories', zkr: 'Story', popisek: 2200, web: 'https://www.instagram.com/' }
 };
-const KLICE = Object.keys(SITE);
-const S = { videa: [], posty: [], kanaly: [], pohled: 'kalendar', typ: 'tyden', den: pulnoc(new Date()), nahravani: [], pripraveno: null, stavFunkce: '' };
+// Stories nejsou samostatný účet, jedou s Instagramem.
+const KLICE = ['instagram', 'tiktok', 'youtube'];
+const HODINA = 36e5;
+const S = { videa: [], posty: [], kanaly: [], pohled: 'kalendar', typ: 'tyden', den: pulnoc(new Date()), nahravani: [], pripraveno: null, stavFunkce: '', stat: null, statChyba: '', statNacita: false, statSit: 'vse', statRadit: 'kdy' };
 
 // ---------- drobnosti ----------
 function h(tag, a = {}, ...deti) {
@@ -22,7 +25,7 @@ function h(tag, a = {}, ...deti) {
   return e;
 }
 const CESTY = {
-  kalendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', knihovna: 'M4 4h7v16H4zM15 4h5v7h-5zM15 15h5v5h-5z', ucty: 'M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4',
+  kalendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', knihovna: 'M4 4h7v16H4zM15 4h5v7h-5zM15 15h5v5h-5z', statistiky: 'M4 20h16M7 16v-5M12 16V5M17 16v-8', ucty: 'M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4',
   plus: 'M12 5v14M5 12h14', vlevo: 'M15 5l-7 7 7 7', vpravo: 'M9 5l7 7-7 7', nahrat: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4', zavrit: 'M6 6l12 12M18 6L6 18', kos: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'
 };
 function ikona(n) {
@@ -44,21 +47,28 @@ const fmt = (d, o) => new Intl.DateTimeFormat('cs-CZ', o).format(d);
 const cas = d => fmt(new Date(d), { hour: 'numeric', minute: '2-digit' });
 const dm = d => `${d.getDate()}.\u00a0${d.getMonth() + 1}.`;
 const kdyText = k => { const d = new Date(k), dnes = new Date(); return (stejny(d, dnes) ? 'dnes' : stejny(d, plus(dnes, 1)) ? 'zítra' : fmt(d, { weekday: 'short' }) + ' ' + dm(d)) + ' v\u00a0' + cas(d); };
-const velikost = b => b >= 1e9 ? (b / 1e9).toFixed(2).replace('.', ',') + ' GB' : Math.max(1, Math.round(b / 1048576)) + ' MB';
+const velikost = b => b >= 1e9 ? (b / 1e9).toFixed(2).replace('.', ',') + ' GB' : (b ? Math.max(1, Math.round(b / 1048576)) : 0) + ' MB';
 const sklon = (n, a, b, c) => n + '\u00a0' + (n === 1 ? a : n > 1 && n < 5 ? b : c);
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const video = id => S.videa.find(v => v.id === id);
 const vypis = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' a\u00a0' + a.at(-1);
 const obrazek = v => v?.nahled ? h('img', { src: v.nahled, alt: '', loading: 'lazy' }) : h('i');
 
-const rezim = sit => S.kanaly.find(k => k.sit === sit)?.rezim || 'rucne';
+const rezim = sit => S.kanaly.find(k => k.sit === (sit === 'ig_story' ? 'instagram' : sit))?.rezim || 'rucne';
+/** Kdy má cíl jít ven. Stories hodinu po tom, co je Reel opravdu venku, do té doby termín nemají. */
+function termin(p, c) {
+  if (c.sit !== 'ig_story') return new Date(p.kdy);
+  const reel = p.cile.find(x => x.sit === 'instagram');
+  return reel?.stav === 'hotovo' ? new Date(new Date(reel.upraveno || p.kdy).getTime() + HODINA) : null;
+}
 /** Co se s cílem děje z pohledu člověka. */
 function stavCile(p, c) {
   if (c.stav === 'hotovo') return 'hotovo';
   if (c.stav === 'chyba') return 'chyba';
   if (c.stav === 'dokonci') return 'tvoje';
   if (c.stav === 'bezi' || c.stav === 'zpracovava') return 'bezi';
-  if (p.stav === 'naplanovano' && new Date(p.kdy) <= new Date() && rezim(c.sit) === 'rucne') return 'tvoje';
+  const t = p.stav === 'naplanovano' && rezim(c.sit) === 'rucne' ? termin(p, c) : null;
+  if (t && t <= new Date()) return 'tvoje';
   return 'ceka';
 }
 const zamceny = p => p.cile.some(c => ['bezi', 'zpracovava', 'hotovo', 'dokonci'].includes(c.stav));
@@ -69,15 +79,15 @@ const app = document.getElementById('app');
 async function obnov() { Object.assign(S, await data.nacti()); kresli(); }
 function kresli() {
   const pocet = naTobe().length, obsazeno = S.videa.reduce((n, v) => n + Number(v.velikost), 0);
-  const nav = (id, ik, t, n) => h('button', { class: 'nav', 'aria-current': S.pohled === id ? 'page' : null, onclick: () => { S.pohled = id; kresli(); scrollTo(0, 0); if (id === 'ucty') zjistiFunkci(); } }, ikona(ik), t, n ? h('b', { 'aria-label': sklon(n, 'věc čeká', 'věci čekají', 'věcí čeká') + ' na tebe' }, String(n)) : null);
+  const nav = (id, ik, t, n) => h('button', { class: 'nav', 'aria-current': S.pohled === id ? 'page' : null, onclick: () => { S.pohled = id; kresli(); scrollTo(0, 0); if (id === 'ucty') zjistiFunkci(); if (id === 'statistiky' && !S.stat) nactiStatistiky(); } }, ikona(ik), t, n ? h('b', { 'aria-label': sklon(n, 'věc čeká', 'věci čekají', 'věcí čeká') + ' na tebe' }, String(n)) : null);
   app.replaceChildren(h('div', { class: 'kostra' },
     h('nav', { class: 'bok', 'aria-label': 'Hlavní' },
       h('div', { class: 'znacka' }, h('img', { src: 'icon.svg', alt: '' }), 'Plánovač videí'),
-      nav('kalendar', 'kalendar', 'Kalendář', pocet), nav('knihovna', 'knihovna', 'Knihovna'), nav('ucty', 'ucty', 'Účty'),
+      nav('kalendar', 'kalendar', 'Kalendář', pocet), nav('knihovna', 'knihovna', 'Knihovna'), nav('statistiky', 'statistiky', 'Statistiky'), nav('ucty', 'ucty', 'Účty'),
       h('div', { class: 'misto maly tl' }, h('span', { class: 'cislo' }, `${velikost(obsazeno)} z 1 GB`), h('progress', { max: 1e9, value: obsazeno, 'aria-label': 'Obsazené místo' }))),
     h('main', { class: 'hlavni' },
       UKAZKA && h('p', { class: 'ukazka' }, 'Ukázka s vymyšlenými daty. Nic se neukládá ani nepublikuje. ', h('a', { href: './' }, 'Přejít do své appky')),
-      { kalendar, knihovna, ucty }[S.pohled]())));
+      { kalendar, knihovna, statistiky, ucty }[S.pohled]())));
 }
 const tlNahrat = (plny = true) => h('button', { class: 'btn' + (plny ? ' plny' : ''), onclick: vyberSoubory }, ikona('nahrat'), 'Nahrát videa');
 
@@ -140,7 +150,7 @@ function sekceNaTobe() {
   return h('section', { class: 'sekce' }, h('header', {}, h('h2', {}, 'Čeká na tebe'), v.length > 0 && h('span', { class: 'tl cislo' }, String(v.length))),
     v.length ? v.map(({ p, c, s }) => h('div', { class: 'radek' }, obrazek(video(p.video_id)),
       h('div', {}, h('p', { class: 'nadpis' }, `${SITE[c.sit].jmeno}: ${p.popisek || video(p.video_id)?.nazev}`),
-        h('p', { class: 'maly ' + (s === 'chyba' ? 'pozor-text' : 'tl') }, s === 'chyba' ? c.chyba : c.stav === 'dokonci' ? 'Video je v TikToku, stačí ho tam dokončit.' : `Termín byl ${kdyText(p.kdy)}.`)),
+        h('p', { class: 'maly ' + (s === 'chyba' ? 'pozor-text' : 'tl') }, s === 'chyba' ? c.chyba : c.stav === 'dokonci' ? 'Video je v TikToku, stačí ho tam dokončit.' : `Termín byl ${kdyText(termin(p, c) || p.kdy)}.`)),
       s === 'chyba' ? h('button', { class: 'btn', onclick: () => otevri(p) }, 'Vyřešit') : h('button', { class: 'btn', onclick: () => pruvodce(p, c) }, c.stav === 'dokonci' ? 'Dokončit' : 'Zveřejnit')))
       : h('p', { class: 'prazdno' }, 'Nic. Až bude potřeba něco zveřejnit ručně nebo se něco nepovede, objeví se to tady.'));
 }
@@ -238,7 +248,7 @@ function novy({ video: vid, den, kopie } = {}) {
   let kdy = new Date(den || new Date()); kdy.setHours(18, 0, 0, 0);
   if (kdy <= new Date()) kdy = stejny(kdy, new Date()) && den ? new Date(Math.ceil((Date.now() + 6e5) / 9e5) * 9e5) : plus(kdy, 1);
   const pouzita = new Set(S.posty.map(p => p.video_id));
-  editor({ video_id: vid || (S.videa.find(v => !pouzita.has(v.id)) || S.videa[0]).id, popisek: '', titulek: '', stav: 'koncept', cile: KLICE.map(sit => ({ sit })), ...kopie, kdy: (kopie?.kdy || kdy).valueOf() });
+  editor({ video_id: vid || (S.videa.find(v => !pouzita.has(v.id)) || S.videa[0]).id, popisek: '', titulek: '', stav: 'koncept', cile: [...KLICE, 'ig_story'].map(sit => ({ sit })), ...kopie, kdy: (kopie?.kdy || kdy).valueOf() });
 }
 const otevri = p => zamceny(p) ? detail(p) : editor(p);
 
@@ -252,12 +262,15 @@ function editor(p) {
   f.popisek.value = p.popisek; f.titulek.value = p.titulek;
   const pocitadlo = h('span', { class: 'maly tl cislo' }), info = h('p', { class: 'maly tl' }), pTitulek = h('div', { class: 'pole' }, h('label', { for: 'f-titulek' }, 'Název na YouTube'), f.titulek);
   const nahled = h('div', { style: 'display:contents' }, prehravac(video(p.video_id)));
+  const pStory = h('label', { class: 'zaskrt' }, h('input', { type: 'checkbox', checked: site.has('ig_story'), onchange: e => { e.target.checked ? site.add('ig_story') : site.delete('ig_story'); prekresli(); } }), h('span', {}, 'Hodinu po Reelu i do Stories na Instagramu'));
+  let chceStory = site.has('ig_story');
   const prekresli = () => {
+    pStory.hidden = !site.has('instagram');
     const limit = Math.min(...[...site].map(s => SITE[s].popisek), 5000), n = [...f.popisek.value].length;
     pocitadlo.textContent = `${n} z ${limit}`; pocitadlo.classList.toggle('pozor-text', n > limit);
     pTitulek.hidden = !site.has('youtube');
-    const auto = [...site].filter(s => rezim(s) === 'auto'), ruc = [...site].filter(s => rezim(s) !== 'auto');
-    info.textContent = [auto.includes('instagram') && 'Na Instagram to půjde samo.', auto.includes('tiktok') && 'Do TikToku pošlu koncept, dokončíš ho v aplikaci.', auto.includes('youtube') && 'Na YouTube to půjde samo.', ruc.length && `${vypis(ruc.map(s => SITE[s].jmeno))}: v daný čas se objeví v části Čeká na tebe a zveřejníš to ručně.`].filter(Boolean).join(' ');
+    const auto = [...site].filter(s => rezim(s) === 'auto'), ruc = KLICE.filter(s => site.has(s) && rezim(s) !== 'auto');
+    info.textContent = [auto.includes('instagram') && 'Na Instagram to půjde samo.', auto.includes('ig_story') && 'Do Stories půjde za hodinu stejné video, bez prokliku na Reel.', auto.includes('tiktok') && 'Do TikToku pošlu koncept, dokončíš ho v aplikaci.', auto.includes('youtube') && 'Na YouTube to půjde samo.', ruc.length && `${vypis(ruc.map(s => SITE[s].jmeno))}: v daný čas se objeví v části Čeká na tebe a zveřejníš to ručně.`].filter(Boolean).join(' ');
   };
   f.popisek.addEventListener('input', prekresli);
   f.video.addEventListener('change', () => nahled.replaceChildren(prehravac(video(f.video.value))));
@@ -268,6 +281,8 @@ function editor(p) {
       if (!k) { f.den.focus(); return hlaska('Vyber den.'); }
       if (k <= new Date()) { f.cas.focus(); return hlaska('Tenhle čas už byl. Vyber pozdější.'); }
       if ([...f.popisek.value].length > limit) { f.popisek.focus(); return hlaska(`Popisek je moc dlouhý, limit je ${limit} znaků.`); }
+      const delka = Number(video(f.video.value)?.delka);
+      if (site.has('ig_story') && delka && (delka < 3 || delka > 60)) return hlaska('Do Stories jde jen video od 3 do 60 sekund. Vypni Stories, nebo vyber jiné video.');
       if (site.has('youtube') && !f.titulek.value.trim()) { f.titulek.focus(); return hlaska('YouTube potřebuje název videa.'); }
       if (site.has('youtube') && /[<>]/.test(f.titulek.value + f.popisek.value)) return hlaska('YouTube nedovolí znaky < a >.');
     }
@@ -279,7 +294,7 @@ function editor(p) {
     h('header', {}, h('h2', {}, p.id ? (p.stav === 'koncept' ? 'Koncept' : 'Naplánovaný post') : 'Nový post'), zavrit()),
     chyby.map(c => h('p', { class: 'pozor-text' }, c.chyba, ' Vyber nový čas a naplánuj ho znovu.')),
     h('div', { class: 'pole' }, h('label', { for: 'f-video' }, 'Video'), f.video),
-    h('fieldset', { class: 'pole' }, h('legend', {}, 'Kam'), h('div', { class: 'volby' }, KLICE.map(s => h('label', { class: 'volba' }, h('input', { type: 'checkbox', checked: site.has(s), onchange: e => { e.target.checked ? site.add(s) : site.delete(s); prekresli(); } }), h('span', {}, SITE[s].jmeno))))),
+    h('fieldset', { class: 'pole' }, h('legend', {}, 'Kam'), h('div', { class: 'volby' }, KLICE.map(s => h('label', { class: 'volba' }, h('input', { type: 'checkbox', checked: site.has(s), onchange: e => { e.target.checked ? site.add(s) : site.delete(s); if (s === 'instagram') { if (!e.target.checked) { chceStory = site.has('ig_story'); site.delete('ig_story'); } else if (chceStory) site.add('ig_story'); } prekresli(); } }), h('span', {}, SITE[s].jmeno)))), pStory),
     h('div', { class: 'pole' }, h('label', { for: 'f-popisek' }, 'Popisek'), f.popisek, pocitadlo), pTitulek,
     h('div', { class: 'dva' }, h('div', { class: 'pole' }, h('label', { for: 'f-den' }, 'Den'), f.den), h('div', { class: 'pole' }, h('label', { for: 'f-cas' }, 'Čas'), f.cas)), info,
     h('div', { class: 'pata' }, p.id && h('button', { class: 'btn holy smaz', type: 'button', onclick: akce(async () => { if (!confirm('Zrušit tenhle post? Video v knihovně zůstane.')) return; await data.smazPost(p.id); d.close(); await obnov(); hlaska('Post je zrušený.'); }) }, 'Zrušit post'),
@@ -292,7 +307,7 @@ function detail(p) {
   const v = video(p.video_id), zaMesic = () => { const k = new Date(p.kdy), den = k.getDate(); k.setDate(1); do k.setMonth(k.getMonth() + 1); while (k <= new Date()); k.setDate(Math.min(den, new Date(k.getFullYear(), k.getMonth() + 1, 0).getDate())); return k <= new Date() ? plus(new Date(), 1) : k; };
   const d = okno('Detail postu', h('div', { class: 'okno' }, prehravac(v), h('div', { class: 'formular' },
     h('header', {}, h('h2', {}, kdyText(p.kdy).replace(/^./, c => c.toUpperCase())), zavrit()), h('p', { style: 'white-space:pre-wrap' }, p.popisek || 'Bez popisku'),
-    h('div', { class: 'stavy' }, p.cile.map(c => { const s = stavCile(p, c); return h('div', { class: 'radek' }, h('div', {}, h('p', { class: 'nadpis' }, SITE[c.sit].jmeno), h('p', { class: 'maly ' + (c.chyba ? 'pozor-text' : 'tl') }, c.chyba || popisStavu[s].replace(/^./, x => x.toUpperCase()))),
+    h('div', { class: 'stavy' }, p.cile.map(c => { const s = stavCile(p, c); return h('div', { class: 'radek' }, h('div', {}, h('p', { class: 'nadpis' }, SITE[c.sit].jmeno), h('p', { class: 'maly ' + (c.chyba ? 'pozor-text' : 'tl') }, c.chyba || (c.sit === 'ig_story' && s === 'ceka' ? 'Půjde ven hodinu po Reelu' : popisStavu[s].replace(/^./, x => x.toUpperCase())))),
       /^https:\/\//.test(c.url || '') && h('a', { class: 'btn', href: c.url, target: '_blank', rel: 'noopener' }, 'Otevřít'),
       s === 'tvoje' && h('button', { class: 'btn', onclick: () => { d.close(); pruvodce(p, c); } }, c.stav === 'dokonci' ? 'Dokončit' : 'Zveřejnit'),
       s === 'chyba' && [h('button', { class: 'btn', onclick: akce(async () => { await data.zmenCil(c.id, { stav: 'hotovo', chyba: null }); d.close(); await obnov(); }) }, 'Už je venku'), h('button', { class: 'btn', onclick: akce(async () => { await data.zmenCil(c.id, { stav: 'ceka', externi: null, chyba: null, zacatek: null }); d.close(); await obnov(); hlaska('Zkusím to znovu během minuty.'); }) }, 'Zkusit znovu')]); })),
@@ -301,6 +316,7 @@ function detail(p) {
 
 /** Ruční zveřejnění: video, popisek, odškrtnout. */
 function pruvodce(p, c) {
+  if (c.sit === 'ig_story') return pruvodceStory(p, c);
   const v = video(p.video_id), S_ = SITE[c.sit], koncept = c.stav === 'dokonci';
   const kopiruj = t => akce(async () => { await navigator.clipboard.writeText(t); hlaska('Zkopírováno.'); });
   const umiSdilet = !!navigator.canShare && matchMedia('(pointer: coarse)').matches, misto = h('div', { class: 'akce' });
@@ -325,6 +341,62 @@ function pruvodce(p, c) {
         : h('li', {}, 'Vezmi video a nahraj ho.', misto, h('div', { class: 'akce' }, h('a', { class: 'btn holy', href: S_.web, target: '_blank', rel: 'noopener' }, 'Otevřít ' + S_.jmeno))),
       c.sit === 'tiktok' && h('li', {}, 'Propaguješ vlastní značku? Zapni v TikToku v části Další možnosti označení propagačního obsahu.')),
     h('div', { class: 'pata' }, h('button', { class: 'btn plny', onclick: akce(async () => { await data.zmenCil(c.id, { stav: 'hotovo', chyba: null }); d.close(); await obnov(); hlaska(`${S_.jmeno}: hotovo.`); }) }, 'Je to venku')))));
+}
+
+/** Ručně jde Reel přesdílet i s proklikem, to přes API neumí nikdo. */
+function pruvodceStory(p, c) {
+  const reel = p.cile.find(x => x.sit === 'instagram')?.url;
+  const d = okno('Přesdílet do Stories', h('div', { class: 'okno' }, prehravac(video(p.video_id)), h('div', { class: 'formular' },
+    h('header', {}, h('h2', {}, 'Přesdílet Reel do Stories'), zavrit()),
+    h('ol', { class: 'kroky' },
+      h('li', {}, 'Otevři svůj Reel v Instagramu.', /^https:\/\//.test(reel || '') && h('div', { class: 'akce' }, h('a', { class: 'btn', href: reel, target: '_blank', rel: 'noopener' }, 'Otevřít Reel'))),
+      h('li', {}, 'Klepni na vlaštovku a vyber Přidat do příběhu.'), h('li', {}, 'Přidej krátký text nebo anketu a zveřejni.')),
+    h('div', { class: 'pata' }, h('button', { class: 'btn plny', onclick: akce(async () => { await data.zmenCil(c.id, { stav: 'hotovo', chyba: null }); d.close(); await obnov(); hlaska('Stories: hotovo.'); }) }, 'Je to venku')))));
+}
+
+// ---------- statistiky ----------
+const RADIT = { kdy: 'Nejnovější', zhlednuti: 'Nejvíc zhlédnutí', lajky: 'Nejvíc lajků' };
+const cisloT = n => n == null ? '–' : new Intl.NumberFormat('cs-CZ').format(n);
+const des = n => new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 }).format(n);
+async function nactiStatistiky() {
+  if (S.statNacita) return; S.statNacita = true; S.statChyba = ''; if (S.pohled === 'statistiky') kresli();
+  try { S.stat = await data.statistiky(); } catch (e) { S.statChyba = e.message === 'Neznámá akce.' ? 'V Supabase je ještě stará verze funkce „planovac“. Nasaď novou.' : chybaText(e); }
+  S.statNacita = false; if (S.pohled === 'statistiky' && !document.querySelector('dialog')) kresli();
+}
+const statVidea = () => (S.stat?.site || []).filter(x => S.statSit === 'vse' || x.sit === S.statSit).flatMap(x => x.videa.map(v => ({ ...v, sit: x.sit })))
+  .sort((a, b) => S.statRadit === 'kdy' ? b.kdy.localeCompare(a.kdy) : (b[S.statRadit] ?? -1) - (a[S.statRadit] ?? -1));
+const divaci = v => [v.sekundy != null && `průměr ${des(v.sekundy)} s`, v.dokoukano != null && `vidí ${des(v.dokoukano)} % videa`, v.preskoceno != null && `přeskočilo ${des(v.preskoceno)} %`].filter(Boolean).join(', ');
+const soucet = x => x.videa.some(v => v.zhlednuti != null) ? x.videa.reduce((n, v) => n + (v.zhlednuti || 0), 0) : null;
+/** Text na vložení do chatu. */
+function statText() {
+  const r = [`Statistiky, načteno ${kdyText(S.stat.nacteno)}`];
+  for (const x of S.stat.site) {
+    r.push('', `${SITE[x.sit].jmeno}: ${x.sledujici == null ? 'sledující neznámo' : 'sledující ' + x.sledujici}${x.chyba ? ', chyba: ' + x.chyba : ''}`);
+    for (const v of x.videa) r.push(`- ${dm(new Date(v.kdy))} ${cas(v.kdy)} | ${v.nazev.replace(/\s+/g, ' ').slice(0, 90)} | zhlédnutí ${v.zhlednuti ?? '?'}, lajky ${v.lajky ?? '?'}, komentáře ${v.komentare ?? '?'}` + (v.sdileni != null ? `, sdílení ${v.sdileni}` : '') + (v.ulozeni != null ? `, uložení ${v.ulozeni}` : '') + (divaci(v) ? ', ' + divaci(v) : ''));
+  }
+  return r.join('\n');
+}
+function statistiky() {
+  const st = S.stat, videa = statVidea();
+  const prep = (sit, n) => h('button', { 'aria-pressed': String(S.statSit === sit), onclick: () => { S.statSit = sit; kresli(); } }, n);
+  const udaj = (n, t) => h('span', { class: 'udaj' }, h('b', { class: 'cislo' }, cisloT(n)), h('span', { class: 'maly tl' }, t));
+  return [h('header', { class: 'zahlavi' },
+      h('div', {}, h('h1', {}, 'Statistiky'), h('p', { class: 'tl', role: 'status' }, S.statNacita ? 'Načítám čísla ze sítí…' : st ? `Přímo ze sítí, načteno ${kdyText(st.nacteno)}. Posledních 20 videí z každé.` : 'Čísla přímo ze sítí.')),
+      h('div', { class: 'akce' }, st && h('button', { class: 'btn', onclick: akce(async () => { await navigator.clipboard.writeText(statText()); hlaska('Zkopírováno. Vlož to do chatu.'); }) }, 'Kopírovat pro Claude'), h('button', { class: 'btn', disabled: S.statNacita, onclick: nactiStatistiky }, 'Načíst znovu'))),
+    S.statChyba && h('p', { class: 'pozor-text' }, S.statChyba),
+    st && !st.site.length && h('p', { class: 'prazdno' }, 'Nejdřív v Účtech připoj aspoň jednu síť.'),
+    st && st.site.length > 0 && [
+      h('div', { class: 'souhrn' }, KLICE.map(s => st.site.find(x => x.sit === s)).filter(Boolean).map(x => h('section', {}, h('h2', {}, SITE[x.sit].jmeno),
+        h('div', { class: 'udaje' }, udaj(x.chyba ? null : soucet(x), 'zhlédnutí'), x.sledujici != null && udaj(x.sledujici, x.sit === 'youtube' ? 'odběratelé' : 'sledující')),
+        (x.chyba || x.chybi) && h('p', { class: 'maly ' + (x.chyba ? 'pozor-text' : 'tl') }, x.chyba || x.chybi)))),
+      h('div', { class: 'akce filtr' }, h('div', { class: 'prepinac', role: 'group', 'aria-label': 'Síť' }, prep('vse', 'Vše'), st.site.map(x => prep(x.sit, x.sit === 'youtube' ? 'YouTube' : SITE[x.sit].jmeno))),
+        h('select', { 'aria-label': 'Seřadit', onchange: e => { S.statRadit = e.target.value; kresli(); } }, Object.entries(RADIT).map(([k, n]) => h('option', { value: k, selected: S.statRadit === k }, n)))),
+      videa.length ? h('div', {}, videa.map(v => h('article', { class: 'stat' },
+        v.nahled ? h('img', { referrerpolicy: 'no-referrer', src: v.nahled, alt: '', loading: 'lazy', onerror: e => e.target.replaceWith(h('i')) }) : h('i'),
+        h('div', { class: 'co' }, h('p', { class: 'nadpis' }, /^https:\/\//.test(v.url || '') ? h('a', { href: v.url, target: '_blank', rel: 'noopener' }, v.nazev || 'Bez popisku') : v.nazev || 'Bez popisku'),
+          h('p', { class: 'maly tl' }, `${SITE[v.sit].jmeno}${v.druh === 'Příspěvek' ? ', příspěvek' : ''}, ${dm(new Date(v.kdy))} ${cas(v.kdy)}`), divaci(v) && h('p', { class: 'maly' }, divaci(v).replace(/^./, x => x.toUpperCase()))),
+        h('div', { class: 'udaje' }, udaj(v.zhlednuti, 'zhlédnutí'), udaj(v.lajky, 'lajky'), udaj(v.komentare, 'komentáře'), udaj(v.sdileni, 'sdílení')))))
+        : h('p', { class: 'prazdno' }, 'Zatím tu žádné video není.')]];
 }
 
 // ---------- účty ----------

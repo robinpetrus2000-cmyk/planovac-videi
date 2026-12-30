@@ -141,6 +141,23 @@ progress::-moz-progress-bar { background: var(--tlumeny); }
 .ucet label { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; }
 .ucet input[type=radio] { margin: 3px 0 0; accent-color: var(--plny); width: 16px; height: 16px; flex: none; }
 
+/* ---------- statistiky ---------- */
+.souhrn { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); border-block: 1px solid var(--linka); margin-bottom: 20px; }
+.souhrn section { padding: 14px 20px; border-left: 1px solid var(--linka); display: grid; gap: 8px; align-content: start; }
+.souhrn section:first-child { padding-left: 0; border-left: 0; }
+.udaje { display: flex; gap: 20px; }
+.udaj { display: grid; }
+.udaj b { font-weight: 650; }
+.souhrn .udaj b { font-size: 22px; line-height: 1.2; }
+.filtr { justify-content: space-between; margin-bottom: 4px; }
+.filtr select { width: auto; }
+.stat { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; gap: 4px 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--linka); }
+.stat > img, .stat > i { width: 36px; height: 56px; object-fit: cover; border-radius: 4px; background: var(--pas); }
+.stat .nadpis { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat .nadpis a { text-decoration: none; } .stat .nadpis a:hover { text-decoration: underline; }
+.stat .udaj { width: 74px; text-align: right; }
+.stat .udaje { gap: 8px; }
+
 /* ---------- okno postu ---------- */
 dialog { border: 0; padding: 0; border-radius: 12px; background: var(--list); color: var(--text); box-shadow: var(--stin); width: min(860px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
 dialog::backdrop { background: rgba(12,14,18,.5); }
@@ -162,6 +179,9 @@ textarea { min-height: 112px; resize: vertical; }
 .volba span { display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; border: 1px solid var(--ovladac); border-radius: 8px; font-weight: 550; }
 .volba input:checked + span { background: var(--plny); color: var(--plny-text); border-color: var(--plny); }
 .volba input:focus-visible + span { outline: 2px solid var(--rec); outline-offset: 2px; }
+.zaskrt { display: flex; gap: 10px; align-items: center; min-height: 38px; }
+.zaskrt[hidden] { display: none; }
+.zaskrt input { width: 18px; height: 18px; margin: 0; accent-color: var(--plny); flex: none; }
 .pata { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
 .pata .mezera { flex: 1; }
 .kroky { margin: 0; padding-left: 20px; display: grid; gap: 14px; }
@@ -213,6 +233,11 @@ textarea { min-height: 112px; resize: vertical; }
   .radek .nadpis { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .zahlavi > .btn.plny, .zahlavi .akce:not(.kal) { flex: 1 1 100%; } .zahlavi .akce:not(.kal) .btn { flex: 1; }
   .ucet { grid-template-columns: minmax(0,1fr); }
+  .souhrn { grid-template-columns: minmax(0,1fr); } .souhrn section, .souhrn section:first-child { border-left: 0; padding: 12px 0; } .souhrn section + section { border-top: 1px solid var(--linka); }
+  .filtr .prepinac { width: 100%; } .filtr .prepinac button { flex: 1; padding: 0 4px; } .filtr select { width: 100%; }
+  .stat { align-items: start; } .stat > img, .stat > i { grid-row: 1 / span 2; }
+  .stat .nadpis { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .stat .udaje { grid-column: 2; justify-content: space-between; } .stat .udaj { width: auto; text-align: left; }
   dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; margin: 0; }
   .okno { grid-template-columns: minmax(0,1fr); }
   .nahled video, .nahled img { max-height: 34dvh; }
